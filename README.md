@@ -63,21 +63,22 @@ Cada anotação é um **nó**. Todo nó tem:
 
 | No mapa | Significa |
 | --- | --- |
-| Círculo grande com iniciais | **Projeto** |
-| Anel laranja com miolo colorido | **Plano** |
-| Ponto colorido | **Ideia** |
-| Anel com nome, fora do cérebro | **Área**, ligada por uma linha pontilhada à região onde ficam os nós dela |
-| A cor de um nó | A cor da área dele |
-| Linha violeta entre nós | Uma **conexão** (fica âmbar quando um dos dois está selecionado) |
-| Triângulo laranja na base do tronco | O **CLAUDE.MD**, o índice que o Claude lê |
+| Disco grande com iniciais | **Projeto** |
+| Anel com miolo | **Plano** |
+| Ponto | **Ideia** |
+| Quadradinho com nome, fora do cérebro | **Área**, ligada por uma linha pontilhada à região onde ficam os nós dela |
+| A cor de um nó | A área dele. A forma diz o tipo, a cor diz a área |
+| A parte colorida do cérebro | A região de cada área: quanto mais nós, maior a parte acesa |
+| Linha clara entre nós | Uma **conexão** (fica mais forte quando um dos dois está selecionado) |
+| Círculo laranja na base do tronco | O **CLAUDE.md**, o índice que o Claude lê |
 
 O status também aparece no desenho:
 
-| Status | Projeto | Plano | Ideia |
-| --- | --- | --- | --- |
-| Semente / Ativo | Normal | Normal | Ponto cheio |
-| Pausado | Anel interno mais fino | — | Ponto apagado |
-| Feito | Ganha um ponto verde no alto | Miolo fica verde | Vira um anel vazio |
+| Status | No mapa |
+| --- | --- |
+| Semente / Ativo | Cor cheia |
+| Pausado | Cor apagada |
+| Feito | Ganha um selo branco de visto |
 
 ---
 
@@ -87,7 +88,7 @@ O status também aparece no desenho:
 
 Escreva na barra de baixo e aperte **Enter**. A ideia é criada na **Inbox**, com as primeiras palavras como título (e o texto inteiro nas notas, se for longo). Depois você abre e organiza.
 
-Com o chat da API ligado ([seção 4](#b-chat-dentro-da-página-com-chave-da-api)), aparece a opção **"Claude organiza e conecta"**: o Claude escolhe o título, o tipo e a área, e já conecta a nós parecidos.
+Com o chat da API ligado ([seção 4](#b-chat-dentro-da-página-com-chave-da-api)), aparece a opção **"Claude organiza"**: o Claude escolhe o título, o tipo e a área, e já conecta a nós parecidos.
 
 ### Criar um nó
 
@@ -100,7 +101,7 @@ Clique em **Novo nó** (no alto, à direita). Ele cria uma *"Nova ideia"* — de
 Clique em qualquer ícone do mapa. A câmera **aproxima e centraliza** nele, e o painel da direita mostra o nó para edição:
 
 - **Título**: clique e escreva.
-- **Tipo** e **Status**: escolha nas listas.
+- **Tipo** e **Status**: clique na opção.
 - **Área**: escolha uma existente ou digite um nome novo (isso cria a área).
 - **Notas**: texto livre em Markdown.
 
@@ -110,7 +111,7 @@ O caminho do arquivo aparece no fim do painel (por exemplo `cerebro/nos/portfoli
 
 ### Conectar nós
 
-No painel do nó, em **Conexões**, use **+ Conectar a…** e escolha o outro nó. Para desfazer, clique no **×** da conexão. Clicar no nome de uma conexão leva o mapa até ela.
+No painel do nó, embaixo da lista de conexões, use **Conectar a outro nó** e escolha qual. Para desfazer, clique no **×** da conexão. Clicar no nome de uma conexão leva o mapa até ela.
 
 Quando um nó está selecionado, o mapa destaca ele e as conexões dele, e apaga o resto.
 
@@ -120,7 +121,7 @@ Clique em **Apagar** e depois **clique de novo** em até 3 segundos (o botão pe
 
 ### Áreas
 
-Clique no anel de uma área (fora do cérebro) para ver todos os nós dela, com a contagem de projetos, planos e ideias, e o botão **Nova ideia nesta área**.
+Clique no quadradinho de uma área (fora do cérebro), ou no nome dela no painel, para ver todos os nós dela, com a contagem de projetos, planos e ideias, e o botão **Nova ideia nesta área**.
 
 Para **renomear** ou **juntar** áreas, mude o campo *Área* dos nós: a área existe enquanto algum nó usar aquele nome.
 
@@ -128,7 +129,11 @@ Para **renomear** ou **juntar** áreas, mude o campo *Área* dos nós: a área e
 
 ![Busca por "python": os nós que combinam ficam acesos e o resto do cérebro escurece](docs/busca.jpg)
 
-Digite em **Buscar na rede**. Os nós cujo título, área ou notas contêm o texto ficam acesos, e o resto escurece. Apague o texto para voltar ao normal.
+Digite em **Buscar** (ou aperte `/`). Os nós cujo título, área ou notas contêm o texto ficam acesos, o resto escurece, e o painel mostra a lista do que foi achado. **Enter** abre o primeiro; `Esc` limpa a busca.
+
+### Filtrar por tipo
+
+Clique em **Projetos**, **Planos** ou **Ideias**, no alto, para ver só aquele tipo no mapa e no painel. Clique de novo para tirar o filtro.
 
 ### Navegar
 
@@ -137,7 +142,7 @@ Digite em **Buscar na rede**. Os nós cujo título, área ou notas contêm o tex
 | Aproximar ou afastar | Roda do mouse, pinça no trackpad, ou botões **+ −** | Pinça | `+` e `-` |
 | Mover o mapa | Arrastar o fundo | Arrastar | — |
 | Aproximar num ponto | Duplo clique no vazio | — | — |
-| Voltar ao enquadramento inicial | Botão **⌖** | — | `0` |
+| Voltar ao enquadramento inicial | Botão de enquadrar, abaixo do **−** | — | `0` |
 | Ir até um nó | Clique no ícone ou num nome do painel | Toque | — |
 | Fechar o nó aberto (o mapa volta ao cérebro inteiro) | **Fechar** no painel ou clique no vazio | **Fechar** ou toque no vazio | `Esc` |
 
@@ -145,9 +150,9 @@ O cérebro balança devagar enquanto você olha; ele para quando o ponteiro est�
 
 ### Em janela estreita
 
-<img src="docs/celular.jpg" alt="O Córtex numa janela estreita: o cérebro em cima e o painel embaixo" width="300">
+<img src="docs/celular.jpg" alt="O Córtex numa janela estreita: o mapa em cima e o painel como gaveta" width="300">
 
-Com a janela estreita, o painel vai para baixo do mapa. Em telas de toque, os botões de zoom somem e o zoom é por pinça.
+Com a janela estreita, o painel vira uma gaveta: sobe quando você toca num nó e recolhe pela seta ou tocando no vazio. Em telas de toque, os botões de zoom somem e o zoom é por pinça.
 
 O Córtex **não abre em outros aparelhos**, nem no celular na mesma rede Wi-Fi: o servidor só aceita conexões do próprio computador (veja [Privacidade](#9-privacidade)).
 
@@ -229,9 +234,9 @@ Isso liga:
 
 - a aba **Claude** do painel, um chat que lê a rede e cria, edita e conecta nós (cada mudança aparece como um aviso verde na conversa);
 - o botão **Perguntar ao Claude** de cada nó, que abre o chat já falando daquele nó;
-- a opção **"Claude organiza e conecta"** na barra de captura.
+- a opção **"Claude organiza"** na barra de captura.
 
-O canto do painel mostra **Claude on** quando a chave está funcionando.
+O canto do painel mostra **Claude conectado** quando a chave está funcionando.
 
 ### C. Abrir a pasta no Claude Code
 
@@ -283,7 +288,7 @@ As suas anotações **nunca vão para o repositório do Córtex**: a pasta `cere
    Na primeira vez, o Git pode abrir uma janela de login do GitHub.
 4. Reinicie o Córtex (`Ctrl + C` e `npm start`). Ao subir, ele mostra `Backup Git: ativo → …`.
 
-A partir daí, **uns 20 segundos depois de cada mudança**, o Córtex faz um commit da pasta `cerebro/` e envia ao GitHub. Ao fechar com `Ctrl + C`, ele salva o que estiver pendente. Clique no **CLAUDE.MD** do mapa para ver o horário do último backup e, se houver, o último erro.
+A partir daí, **uns 20 segundos depois de cada mudança**, o Córtex faz um commit da pasta `cerebro/` e envia ao GitHub. Ao fechar com `Ctrl + C`, ele salva o que estiver pendente. Clique no **CLAUDE.md** do mapa para ver o horário do último backup e, se houver, o último erro.
 
 Prefere só histórico, sem GitHub? Rode `npm run backup` sem a URL: os commits ficam só no computador.
 
@@ -335,7 +340,7 @@ Se o Córtex está em *Downloads*, *Documentos* ou *Mesa*, o macOS pode pedir pe
 Falta a `ANTHROPIC_API_KEY` no `.env`, ou o Córtex não foi reiniciado depois de preenchê-la. Esse chat é opcional: o jeito [A](#a-claude-desktop-e-claude-code-mcp) funciona sem chave.
 
 **O backup não está enviando.**
-Clique no **CLAUDE.MD** do mapa: o último erro aparece ali. O mais comum é falta de login no GitHub — rode `git push` dentro de `cerebro/` uma vez, faça o login, e reinicie o Córtex.
+Clique no **CLAUDE.md** do mapa: o último erro aparece ali. O mais comum é falta de login no GitHub — rode `git push` dentro de `cerebro/` uma vez, faça o login, e reinicie o Córtex.
 
 **Quero começar do zero.**
 Apague (ou mova) a pasta `cerebro/`. Ela é recriada vazia no próximo `npm start`.

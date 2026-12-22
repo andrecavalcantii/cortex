@@ -5,11 +5,13 @@ const TYPES = {
   projeto: { label: "Projetos", one: "Projeto" }
 };
 const STATUS = { semente: "Semente", ativo: "Ativo", pausado: "Pausado", feito: "Feito" };
-const PALETTE = ["#8052ff", "#ffb829", "#2fbf9c", "#ff6fb1", "#5b8cff", "#ff8a2a", "#c9f27a", "#b46bff", "#4fd6e8"];
+/* uma cor por área, todas com brilho parecido. O laranja fica de fora: é do CLAUDE.md. */
+const PALETTE = ["#9b7bff", "#ffc04d", "#3cc9a7", "#ff82ba", "#6aa0ff", "#c3e06d", "#d77df2", "#5fd3e6"];
+const BG = "#0d0b13", EMBER = "#ff8a4a";
 const $ = s => document.querySelector(s);
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-let nodes = new Map(), selected = null, selectedArea = null, coreOpen = false, hovered = null, query = "", status = { apiKey: false };
+let nodes = new Map(), selected = null, selectedArea = null, coreOpen = false, hovered = null, query = "", typeFilter = "", status = { apiKey: false };
 
 /* ---------- API ---------- */
 async function api(p, opts = {}) {
@@ -47,17 +49,18 @@ function resize() { hudH = $(".hud-top").offsetHeight; const r = $("#stage").get
 new ResizeObserver(resize).observe($("#stage"));
 
 const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967295; };
-const areaColor = a => a === "Inbox" ? "#e8e4d8" : PALETTE[Math.max(areasList().filter(x => x !== "Inbox").indexOf(a), 0) % PALETTE.length];
+const areaColor = a => a === "Inbox" ? "#d8d3e6" : PALETTE[Math.max(areasList().filter(x => x !== "Inbox").indexOf(a), 0) % PALETTE.length];
 const areasList = () => [...new Set([...nodes.values()].map(n => n.area))].sort((a, b) => a.localeCompare(b, "pt-BR"));
 
 function geometry() {
-  const heroW = W >= 1300 ? 340 : 0, top = Math.max(70, hudH - 8);
-  const cx = heroW + (W - heroW) / 2;
+  const top = Math.max(70, hudH - 8);
+  const cx = W / 2;
   const cy = top + (H - top - 90) / 2;
-  const R = Math.min(W - heroW - 40, H - top - 100) / 2;
+  const R = Math.min(W - 40, H - top - 100) / 2;
   return { cx, cy, R: Math.max(R, 140) };
 }
-const matches = n => !query || (n.title + " " + n.area + " " + n.notes).toLowerCase().includes(query.toLowerCase());
+const filtering = () => !!(query || typeFilter);
+const matches = n => (!typeFilter || n.type === typeFilter) && (!query || (n.title + " " + n.area + " " + n.notes).toLowerCase().includes(query.toLowerCase()));
 
 /* ---------- o cérebro ----------
    Um cérebro de perfil feito de triângulos vazados, em 3D. Coordenadas em
@@ -69,9 +72,9 @@ function seeded(a) { return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a 
 const rnd = seeded(20261022);
 const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2832 * rnd());
 
-/* cores: a borda (de perfil pra quem olha) é âmbar e violeta; a face
-   voltada pra tela é clara, com lilás e verde-água — como na referência */
-const COLORS = ["#ffc531", "#ffb829", "#ffd96a", "#8052ff", "#a68bff", "#ff6fb1", "#f3efff", "#c9b8ff", "#2fbf9c", "#5b8cff"];
+/* o cérebro em repouso é luz de lua: brancos e cinzas-lilás, com faíscas âmbar
+   na borda. Cor de verdade só onde há anotações (veja lightRegions). */
+const COLORS = ["#f4f1fb", "#d3cee0", "#b4adc6", "#8c83a6", "#a59cbd", "#ffcf70", "#ece8f4", "#c8c2d6", "#8d86a0", "#9aa3c4"];
 const pickFrom = weights => { let r = rnd() * weights.reduce((s, w) => s + w[1], 0); for (const [c, w] of weights) { if ((r -= w) <= 0) return c; } return weights[0][0]; };
 const RIM = [[0, 30], [1, 22], [2, 18], [3, 14], [4, 8], [5, 8]];
 const FACE = [[6, 34], [7, 20], [8, 15], [4, 13], [9, 8], [2, 10]];
@@ -168,12 +171,16 @@ function surfaceZ(x, y) {
   const rx = x < 0 ? RX_FRONT : RX_BACK, ry = y > 0 ? .74 * (1 - .07 * x) : .4 + .2 * Math.exp(-(((x + .15) / .45) ** 2));
   return RZ * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2 - (y / ry) ** 2)) * .96 + .04;
 }
+let layoutKey = "", layout = null;
 function nodeLayout() {
-  const areas = areasList(), regions = new Map(), base = new Map(), span = 1.1 * Math.PI;
+  const key = [...nodes.values()].map(n => [n.id, n.area, n.type, n.created].join("|")).join("\n");
+  if (layout && key === layoutKey) return layout;
+  layoutKey = key;
+  const areas = areasList(), regions = new Map(), base = new Map(), span = 1.2 * Math.PI;
   areas.forEach((a, i) => {
-    const th = 1.05 * Math.PI - (i + .5) * span / Math.max(areas.length, 1);
-    const c = { x: Math.cos(th) * .56, y: Math.sin(th) * .34 + .06 };
-    regions.set(a, { c, out: { x: Math.cos(th) * 1.18, y: Math.sin(th) * .9 + .1, z: .1 }, th });
+    const th = 1.1 * Math.PI - (i + .5) * span / Math.max(areas.length, 1);
+    const c = { x: Math.cos(th) * .62, y: Math.sin(th) * .36 + .04 };
+    regions.set(a, { c, out: { x: Math.cos(th) * 1.18, y: Math.sin(th) * .86 + .1, z: .1 }, th });
     const group = [...nodes.values()].filter(n => n.area === a).sort((p, q) => TYPE_ORDER.indexOf(p.type) - TYPE_ORDER.indexOf(q.type) || p.created.localeCompare(q.created));
     group.forEach((n, j) => {
       const ang = j * 2.39996 + hash(a) * 6.283, rad = j ? .1 + .1 * Math.sqrt(j - 1) : 0;
@@ -182,21 +189,67 @@ function nodeLayout() {
       base.set(n.id, { x, y, z: surfaceZ(x, y), rx: c.x, ry: c.y, first: !j });
     });
   });
-  return { regions, base };
+  /* áreas vizinhas se encostam: afasta os nós uns dos outros até nenhum
+     cobrir o outro, sem deixar ninguém sair do cérebro */
+  const pts = [...base.entries()].map(([id, b]) => ({ b, r: nodes.get(id).type === "projeto" ? .1 : .068 }));
+  for (let step = 0; step < 80; step++) {
+    let moved = false;
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+      const p = pts[i], q = pts[j], dx = q.b.x - p.b.x || .001 * (j - i), dy = q.b.y - p.b.y || .001, d = Math.hypot(dx, dy), gap = p.r + q.r - d;
+      if (gap <= .001) continue;
+      const k = gap / d / 2; moved = true;
+      p.b.x -= dx * k; p.b.y -= dy * k; q.b.x += dx * k; q.b.y += dy * k;
+    }
+    pts.forEach(({ b }) => { const lim = .86 / Math.hypot(b.x / (b.x < 0 ? RX_FRONT : RX_BACK), b.y / (b.y > 0 ? .7 : .42)); if (lim < 1) { b.x *= lim; b.y *= lim; } });
+    if (!moved) break;
+  }
+  base.forEach(b => b.z = surfaceZ(b.x, b.y));
+  // a região (luz, linha de chamada e leque de nomes) acompanha onde os nós ficaram
+  regions.forEach((g, a) => {
+    const own = [...base].filter(([id]) => nodes.get(id).area === a).map(([, b]) => b), mean = k => own.reduce((t, b) => t + b[k], 0) / own.length;
+    g.c = { x: mean("x"), y: mean("y") };
+    own.forEach(b => { b.rx = g.c.x; b.ry = g.c.y; });
+  });
+  return layout = { regions, base };
+}
+
+/* cada área acende a própria região do cérebro, e a região cresce com o
+   número de nós: dá pra ver de longe onde a pessoa mais pensa. A borda se
+   desfaz aos poucos (p.tw é o sorteio fixo de cada ponto). */
+let litKey = "", iconScale = 1;
+function lightRegions(regions) {
+  const areas = [...regions.keys()], count = a => [...nodes.values()].filter(n => n.area === a).length;
+  const spots = areas.map(a => ({ ...regions.get(a).c, r: Math.min(.52, .25 + .06 * Math.sqrt(count(a))) }));
+  const key = JSON.stringify(spots);
+  if (key === litKey) return;
+  litKey = key;
+  for (const p of brain) {
+    p.area = -1;
+    if (p.z < -.1) continue;
+    let best = 1;
+    spots.forEach((c, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) / c.r; if (d < best) { best = d; p.area = i; } });
+    if (p.area >= 0 && best ** 2.5 > p.tw / 6.283) p.area = -1;
+  }
 }
 
 /* ---------- desenho ---------- */
 function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
-/* rótulo com um contorno preto por baixo: o texto passa por cima de
+/* rótulo sobre uma placa da cor do fundo: o texto passa por cima de
    milhares de triângulos e precisa continuar legível */
-function label(text, x, y, align, color, weight = 400, size = 11, mono = false) {
-  ctx.font = `${weight} ${size}px ${mono ? "'Geist Mono', monospace" : "Geist, sans-serif"}`;
-  ctx.textAlign = align; ctx.lineJoin = "round"; ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(0,0,0,.85)"; ctx.strokeText(text, x, y);
+const FONT = "Geist, system-ui, sans-serif";
+function label(text, x, y, align, color, weight = 500, size = 12, plate = true) {
+  ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align;
+  if (plate) {
+    const w = ctx.measureText(text).width, px = size * .45, x0 = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+    ctx.beginPath(); ctx.roundRect(x0 - px, y - size * 1.08, w + px * 2, size * 1.5, size * .4); ctx.fillStyle = "rgba(13,11,19,.78)"; ctx.fill();
+  }
   ctx.fillStyle = color; ctx.fillText(text, x, y);
 }
+// mistura uma cor com o fundo: t = 1 é a cor pura
+const mix = (hex, t) => "#" + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * t + parseInt(BG.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, "0")).join("");
 const short = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
 const tri = (path, x, y, s, r) => { path.moveTo(x + Math.cos(r) * s, y + Math.sin(r) * s); path.lineTo(x + Math.cos(r + 2.094) * s, y + Math.sin(r + 2.094) * s); path.lineTo(x + Math.cos(r + 4.189) * s, y + Math.sin(r + 4.189) * s); path.closePath(); };
-const ALPHAS = [.2, .42, .75], RIM_ALPHAS = [.35, .7, 1];
+const ALPHAS = [.13, .27, .46], RIM_ALPHAS = [.24, .44, .7], LIT_ALPHAS = [.34, .62, .95];
 
 function frame() {
   const now = performance.now(), t = reduce ? 0 : now - t0, dt = Math.min(now - lastT, 64); lastT = now;
@@ -209,7 +262,7 @@ function frame() {
   /* o cérebro com as áreas em volta ocupa ~3,3 S de largura e ~2,3 S de
      altura, mais os nomes: em tela estreita, quem manda é o espaço livre,
      senão as áreas saem do palco e o CLAUDE.MD some atrás da captura */
-  const { cx, cy, R } = geometry(), S = Math.min(R, (W - (W >= 1300 ? 340 : 0)) / 2.95, (H - Math.max(70, hudH - 8) - 150) / 2.05), bx = cx - S * .04, by = cy - 10 - S * .02;
+  const { cx, cy, R } = geometry(), S = Math.min(R, W / 2.95, (H - Math.max(70, hudH - 8) - 150) / 2.12), bx = cx - S * .04, by = cy + 4 - S * .02;
   brainCenter = { x: bx, y: by, S };
   if (!reduce) {
     const target = hovered ? 0 : (selected || selectedArea || coreOpen) ? 0 : 1;
@@ -220,12 +273,18 @@ function frame() {
   const rot = { cy: Math.cos(yaw), sy: Math.sin(yaw), cp: Math.cos(pitch), sp: Math.sin(pitch) };
   const focus = hovered && nodes.get(hovered) ? hovered : selected;
   const near = new Set(focus && nodes.get(focus) ? [focus, ...nodes.get(focus).links] : []);
-  const dimmed = n => (query && !matches(n)) || (focus && !near.has(n.id)) || (selectedArea && !focus && n.area !== selectedArea);
-  const quiet = focus || selectedArea || query ? .55 : 1;
-  const thin = 1 / Math.sqrt(view.k);
+  const dimmed = n => (filtering() && !matches(n)) || (focus && !near.has(n.id)) || (selectedArea && !focus && n.area !== selectedArea);
+  const quiet = focus || selectedArea || filtering() ? .5 : 1;
+  /* ao aproximar, traços, ícones e nomes crescem menos que o mapa: sobra
+     espaço entre eles e aparecem os nomes que não cabiam de longe */
+  const thin = 1 / Math.sqrt(view.k), small = Math.min(1, Math.max(.66, S / 290));
+  const u = iconScale = thin * small, text = thin * Math.max(.94, Math.sqrt(small)); // os nomes encolhem menos que os ícones
+  const { regions, base } = nodeLayout(), areas = [...regions.keys()];
+  lightRegions(regions);
+  const hotArea = areas.indexOf(focus && nodes.get(focus) ? nodes.get(focus).area : selectedArea);
 
   // halo: um respiro violeta atrás do cérebro, quase imperceptível
-  const g = ctx.createRadialGradient(bx, by, 0, bx, by, S * 1.5); g.addColorStop(0, "rgba(128,82,255,.10)"); g.addColorStop(1, "rgba(128,82,255,0)");
+  const g = ctx.createRadialGradient(bx, by, 0, bx, by, S * 1.5); g.addColorStop(0, "rgba(122,85,240,.13)"); g.addColorStop(1, "rgba(122,85,240,0)");
   ctx.fillStyle = g; ctx.fillRect(bx - S * 1.6, by - S * 1.6, S * 3.2, S * 3.2);
 
   // triângulos soltos, com paralaxe de metade do giro
@@ -233,12 +292,13 @@ function frame() {
   ctx.lineWidth = thin;
   ambient.forEach(p => {
     const q = project({ x: p.x + Math.sin(t * .00009 + p.drift) * .05, y: p.y + Math.cos(t * .00007 + p.drift) * .04, z: p.z }, half, S, bx, by);
-    const path = new Path2D(); tri(path, q.x, q.y, p.size * q.f * thin, p.rot + t * p.spin);
+    const path = new Path2D(); tri(path, q.x, q.y, p.size * q.f * thin * small, p.rot + t * p.spin);
     ctx.globalAlpha = p.a * quiet; ctx.strokeStyle = COLORS[p.c]; ctx.stroke(path);
   });
 
   // o cérebro, em lotes por cor e profundidade: ~30 traços por quadro em vez de 3 mil
-  const buckets = Array.from({ length: COLORS.length * 6 }, () => null);
+  const NC = COLORS.length + areas.length, tint = [...COLORS, ...areas.map(areaColor)];
+  const buckets = Array.from({ length: NC * 6 }, () => null);
   const introAge = now - assembly.start;
   for (const p of brain) {
     let { x, y, z } = p;
@@ -251,22 +311,23 @@ function frame() {
     // a face de trás fica escondida pelo próprio cérebro: sem ela, a frente
     // mostra os giros limpos em vez de duas camadas de ruído sobrepostas
     if (!p.inner && nzs < -.12) continue;
-    const onRim = !p.inner && nz < p.edge, c = onRim ? p.rim : p.face;
+    const onRim = !p.inner && nz < p.edge, lit = p.area >= 0, c = lit ? COLORS.length + p.area : onRim ? p.rim : p.face;
     const depth = (q.z + 1.1) / 2.2 + (reduce ? 0 : .12 * Math.sin(t * .0016 + p.tw)), lvl = depth < .38 ? 0 : depth < .66 ? 1 : 2;
-    const key = ((onRim ? COLORS.length : 0) + c) * 3 + (p.inner ? Math.min(lvl, 1) : p.sulcus && !onRim ? Math.max(0, lvl - 1) : lvl);
+    const key = ((onRim ? NC : 0) + c) * 3 + (p.inner ? Math.min(lvl, 1) : p.sulcus && !onRim ? Math.max(0, lvl - 1) : lvl);
     const path = buckets[key] || (buckets[key] = new Path2D());
     tri(path, q.x, q.y, p.size * q.f * thin * Math.min(1, Math.max(S / 260, .7)), p.rot + t * p.spin);
   }
+  // cérebro pequeno junta os pontos: menos luz em cada um, senão a borda estoura no branco
+  const glow = Math.min(1, Math.max(.45, S / 340));
   ctx.globalCompositeOperation = "lighter"; ctx.lineWidth = thin;
   buckets.forEach((path, key) => {
     if (!path) return;
-    const ci = Math.floor(key / 3), rim = ci >= COLORS.length;
-    ctx.globalAlpha = (rim ? RIM_ALPHAS : ALPHAS)[key % 3] * quiet; ctx.strokeStyle = COLORS[ci % COLORS.length]; ctx.stroke(path);
+    const ci = Math.floor(key / 3), rim = ci >= NC, c = ci % NC, area = c - COLORS.length;
+    ctx.globalAlpha = area >= 0 ? LIT_ALPHAS[key % 3] * Math.sqrt(glow) * (area === hotArea ? 1 : quiet) : (rim ? RIM_ALPHAS : ALPHAS)[key % 3] * quiet * glow; ctx.strokeStyle = tint[c]; ctx.stroke(path);
   });
   ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
 
   // nós, áreas e núcleo, projetados com o mesmo giro
-  const { regions, base } = nodeLayout();
   pos = new Map(); areaPos = new Map();
   /* o rótulo de cada nó sai pra longe do centro da região dele: num grupo,
      os nomes se abrem em leque em vez de se empilharem do mesmo lado. O
@@ -284,7 +345,7 @@ function frame() {
   // linhas de chamada: de cada área até a região dela, como num atlas
   areaPos.forEach((p, a) => {
     const dim = selectedArea && selectedArea !== a;
-    ctx.globalAlpha = dim ? .15 : .55; ctx.strokeStyle = areaColor(a); ctx.lineWidth = thin;
+    ctx.globalAlpha = dim ? .15 : .7; ctx.strokeStyle = areaColor(a); ctx.lineWidth = thin;
     ctx.setLineDash([2 * thin, 4 * thin]); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.cx, p.cy); ctx.stroke(); ctx.setLineDash([]);
   });
   ctx.globalAlpha = 1;
@@ -293,50 +354,47 @@ function frame() {
   nodes.forEach(n => n.links.forEach(l => {
     if (l < n.id || !pos.has(l) || !pos.has(n.id)) return;
     const a = pos.get(n.id), b = pos.get(l), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const bend = .35 * Math.min(1, Math.hypot(a.x - b.x, a.y - b.y) / S); // perto quase reta, longe em arco
     const hot = focus && (n.id === focus || l === focus);
-    ctx.strokeStyle = hot ? "#ffb829" : "rgba(166,139,255,.8)"; ctx.globalAlpha = hot ? .95 : (focus || query ? .15 : .5); ctx.lineWidth = hot ? 1.6 : 1;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx + (mx - bx) * .35, my + (my - by) * .35, b.x, b.y); ctx.stroke();
+    ctx.strokeStyle = "#f4f1fb"; ctx.globalAlpha = hot ? .95 : (focus || filtering() ? .12 : .5); ctx.lineWidth = (hot ? 2 : 1.2) * u;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx + (mx - bx) * bend, my + (my - by) * bend, b.x, b.y); ctx.stroke();
   }));
   ctx.globalAlpha = 1;
 
   // núcleo CLAUDE.md, na base do tronco: é por ali que o Claude entra
-  const pulse = reduce ? 0 : Math.sin(t * .002) * 2.5, kx = corePos.x, ky = corePos.y;
-  const cg = ctx.createRadialGradient(kx, ky, 0, kx, ky, 40); cg.addColorStop(0, "rgba(255,122,41,.35)"); cg.addColorStop(1, "rgba(255,122,41,0)");
-  ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(kx, ky, 40 + pulse, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(kx, ky, 17, 0, Math.PI * 2); ctx.fillStyle = "#1c0d05"; ctx.fill(); ctx.strokeStyle = coreOpen || hovered === "__core" ? "#ffffff" : "#ff7a29"; ctx.lineWidth = 1.6; ctx.stroke();
-  ctx.fillStyle = "#ff9a3c"; ctx.beginPath(); ctx.moveTo(kx, ky - 7); ctx.lineTo(kx + 6.5, ky + 4.5); ctx.lineTo(kx - 6.5, ky + 4.5); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#1c0d05"; ctx.beginPath(); ctx.moveTo(kx, ky - 2); ctx.lineTo(kx + 3, ky + 3); ctx.lineTo(kx - 3, ky + 3); ctx.closePath(); ctx.fill();
-  if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
-  label("CLAUDE.MD", kx, ky + 34, "center", "#ffffff", 600, 11);
-  if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+  const pulse = reduce ? 0 : Math.sin(t * .002) * 2.5, kx = corePos.x, ky = corePos.y, coreOn = coreOpen || hovered === "__core";
+  const cr = (42 + pulse) * u, cg = ctx.createRadialGradient(kx, ky, 0, kx, ky, cr); cg.addColorStop(0, "rgba(255,138,74,.4)"); cg.addColorStop(1, "rgba(255,138,74,0)");
+  circle(kx, ky, cr); ctx.fillStyle = cg; ctx.fill();
+  circle(kx, ky, 17 * u); ctx.fillStyle = EMBER; ctx.fill();
+  if (coreOn) { circle(kx, ky, 22 * u); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * u; ctx.stroke(); }
+  ctx.fillStyle = "#2a1006"; ctx.beginPath(); ctx.moveTo(kx, ky - 8 * u); ctx.lineTo(kx + 7.5 * u, ky + 5 * u); ctx.lineTo(kx - 7.5 * u, ky + 5 * u); ctx.closePath(); ctx.fill();
+  label("CLAUDE.md", kx, ky + 38 * u, "center", "#fff", 600, 13 * text);
 
   // áreas: um anel pequeno fora do cérebro, com o nome
-  const placedAreas = [{ x: kx - 50, y: ky - 22, w: 100, h: 62 }], areaLabels = [];
+  const placedAreas = [{ x: kx - 50 * u, y: ky - 22 * u, w: 100 * u, h: 66 * u }], areaLabels = [];
   areaPos.forEach((p, a) => {
     const col = areaColor(a), on = selectedArea === a || hovered === "area:" + a, dim = selectedArea && selectedArea !== a;
     const ox = Math.cos(p.a), oy = Math.sin(p.a), align = ox > .3 ? "left" : ox < -.3 ? "right" : "center";
     ctx.globalAlpha = dim ? .35 : 1;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, Math.PI * 2); ctx.fillStyle = col + "22"; ctx.fill();
-    ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
-    if (on) { ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, Math.PI * 2); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.stroke(); }
-    if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
-    const at = short(a.toUpperCase(), 18);
-    let lx = p.x + ox * 20, ly = p.y + oy * 20 + (align === "center" ? (oy < 0 ? -4 : 12) : 4), al = align;
-    ctx.font = "600 10px Geist, sans-serif";
-    const aw = ctx.measureText(at).width + at.length * 1.5, left = al === "left" ? lx : al === "right" ? lx - aw : lx - aw / 2;
+    // quadradinho, como a amostra de cor da lista de áreas no painel
+    ctx.beginPath(); ctx.roundRect(p.x - 7 * u, p.y - 7 * u, 14 * u, 14 * u, 4 * u); ctx.fillStyle = col; ctx.fill();
+    if (on) { ctx.beginPath(); ctx.roundRect(p.x - 11 * u, p.y - 11 * u, 22 * u, 22 * u, 7 * u); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * u; ctx.stroke(); }
+    const at = short(a, 24), as = 14 * text;
+    let lx = p.x + ox * 20 * u, ly = p.y + oy * 20 * u + (align === "center" ? (oy < 0 ? -4 : 12) : 5) * u, al = align;
+    ctx.font = `600 ${as}px ${FONT}`;
+    const aw = ctx.measureText(at).width, left = al === "left" ? lx : al === "right" ? lx - aw : lx - aw / 2;
     /* sem espaço do lado (celular, ou os botões de zoom à direita): tenta
        em cima, embaixo e mais acima do anel, e fica com o primeiro lugar
        que não cobre nenhum ícone de nó */
-    const zoomW = $(".zoom").offsetParent ? 64 : 8, minX = (8 - view.x) / view.k, maxX = (W - zoomW - view.x) / view.k;
+    const minX = (12 - view.x) / view.k, maxX = (W - 12 - view.x) / view.k;
     if (left < minX || left + aw > maxX) {
       const cxl = Math.min(Math.max(p.x, minX + aw / 2), maxX - aw / 2);
-      const free = y => ![...pos.entries()].some(([id, q]) => { const r = nodes.get(id)?.type === "projeto" ? 22 : 13; return q.x + r > cxl - aw / 2 && q.x - r < cxl + aw / 2 && q.y + r > y - 11 && q.y - r < y + 4; });
-      al = "center"; lx = cxl; ly = [p.y - 18, p.y + 28, p.y - 40].find(free) ?? p.y - 18;
+      const free = y => ![...pos.entries()].some(([id, q]) => { const r = (nodes.get(id)?.type === "projeto" ? 20 : 12) * u; return q.x + r > cxl - aw / 2 - 6 * u && q.x - r < cxl + aw / 2 + 6 * u && q.y + r > y - as && q.y - r < y + 4 * u; });
+      al = "center"; lx = cxl; ly = [p.y - 16 * u, p.y + 26 * u, p.y - 38 * u, p.y + 48 * u, p.y - 62 * u, p.y + 72 * u].find(free) ?? p.y - 16 * u;
     }
     // o texto vai por último, por cima dos nós: no celular ele pode subir pra cima do círculo de um projeto
-    areaLabels.push({ at, lx, ly, al, color: on ? "#fff" : "#e8e4f5", alpha: dim ? .35 : 1 });
-    placedAreas.push({ x: al === "left" ? lx : al === "right" ? lx - aw : lx - aw / 2, y: ly - 11, w: aw, h: 15 }, { x: p.x - 13, y: p.y - 13, w: 26, h: 26 });
-    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+    areaLabels.push({ at, as, lx, ly, al, color: on ? "#fff" : col, alpha: dim ? .35 : 1 });
+    placedAreas.push({ x: al === "left" ? lx : al === "right" ? lx - aw : lx - aw / 2, y: ly - as, w: aw, h: as * 1.4 }, { x: p.x - 9 * u, y: p.y - 9 * u, w: 18 * u, h: 18 * u });
   });
   ctx.globalAlpha = 1;
 
@@ -346,53 +404,55 @@ function frame() {
     const p = pos.get(n.id); if (!p) return;
     const col = areaColor(n.area), isSel = n.id === selected, isHov = n.id === hovered, on = isSel || isHov, dim = dimmed(n);
     const ox = Math.cos(p.a), oy = Math.sin(p.a), align = ox > .3 ? "left" : ox < -.3 ? "right" : "center";
-    const lift = align === "center" && oy < 0 ? -4 : 4;
-    ctx.globalAlpha = dim ? .22 : 1;
+    const lift = (align === "center" ? (oy < 0 ? -4 : 9) : 4) * u;
+    ctx.globalAlpha = dim ? .25 : 1;
+    /* a forma diz o tipo (disco com iniciais, anel com miolo, ponto) e a cor
+       diz a área. Pausado perde o brilho; feito ganha um selo de visto. */
+    const R0 = { projeto: 19, plano: 10, ideia: 6 }[n.type] * u, ink = n.status === "pausado" ? mix(col, .5) : col;
+    circle(p.x, p.y, R0 + 4 * u); ctx.fillStyle = "rgba(13,11,19,.82)"; ctx.fill();
+    circle(p.x, p.y, R0);
+    if (n.type === "plano") {
+      ctx.fillStyle = BG; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 2.2 * u; ctx.stroke();
+      circle(p.x, p.y, 3.8 * u); ctx.fillStyle = ink; ctx.fill();
+    } else { ctx.fillStyle = ink; ctx.fill(); }
     if (n.type === "projeto") {
-      circle(p.x, p.y, 21); ctx.fillStyle = "#07040f"; ctx.fill(); ctx.strokeStyle = on ? "#ffffff" : "rgba(232,228,245,.7)"; ctx.lineWidth = 1.4; ctx.stroke();
-      circle(p.x, p.y, 15); ctx.strokeStyle = col; ctx.lineWidth = n.status === "pausado" ? .6 : 1.2; ctx.stroke();
       const ini = n.title.replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "•";
-      label(ini, p.x, p.y + 4, "center", "#ffffff", 600, 11);
-      if (n.status === "feito") { ctx.beginPath(); ctx.arc(p.x + 15, p.y - 15, 4, 0, Math.PI * 2); ctx.fillStyle = "#2fbf9c"; ctx.fill(); }
-      glyphs.push({ id: n.id, x: p.x - 21, y: p.y - 21, w: 42, h: 42 });
-      jobs.push({ id: n.id, rank: on ? 0 : 1, dim, text: short(n.title, on ? 40 : 20), x: p.x + ox * 32, y: p.y + oy * 32 + lift, align, color: on ? "#fff" : "#ece8f8", weight: on ? 600 : 400, size: 12 });
-    } else if (n.type === "plano") {
-      ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.fillStyle = "#000"; ctx.fill(); ctx.strokeStyle = "#ff8a2a"; ctx.lineWidth = 1.4; ctx.stroke();
-      ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fillStyle = n.status === "feito" ? "#2fbf9c" : col; ctx.fill();
-      if (on) { ctx.beginPath(); ctx.arc(p.x, p.y, 15, 0, Math.PI * 2); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.stroke(); }
-      glyphs.push({ id: n.id, x: p.x - 12, y: p.y - 12, w: 24, h: 24 });
-      jobs.push({ id: n.id, rank: on ? 0 : 2, dim, text: short(n.title, on ? 40 : 22), x: p.x + ox * 20, y: p.y + oy * 20 + lift, align, color: on ? "#fff" : "#ffcf9e", weight: on ? 600 : 400, size: 11 });
-    } else {
-      const r = 5.5;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fill();
-      ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, Math.PI * 2); ctx.fillStyle = col + "30"; ctx.fill();
-      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      if (n.status === "feito") { ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke(); } else { ctx.fillStyle = n.status === "pausado" ? col + "77" : col; ctx.fill(); }
-      if (on) { ctx.beginPath(); ctx.arc(p.x, p.y, r + 5, 0, Math.PI * 2); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.stroke(); }
-      glyphs.push({ id: n.id, x: p.x - 11, y: p.y - 11, w: 22, h: 22 });
-      jobs.push({ id: n.id, rank: on ? 0 : 3, dim, text: short(n.title, on ? 40 : 22), x: p.x + ox * 16, y: p.y + oy * 16 + lift, align, color: on ? "#fff" : "#d6d2e4", weight: on ? 600 : 400, size: 11 });
+      label(ini, p.x, p.y + 4.6 * u, "center", BG, 600, 13 * u, false);
     }
+    if (n.status === "feito") {
+      const bx2 = p.x + R0 * .75, by2 = p.y - R0 * .75, b = Math.min(5.5 * u, R0 * .7);
+      circle(bx2, by2, b + 1.5 * u); ctx.fillStyle = BG; ctx.fill(); circle(bx2, by2, b); ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(bx2 - b * .45, by2); ctx.lineTo(bx2 - b * .1, by2 + b * .38); ctx.lineTo(bx2 + b * .5, by2 - b * .35); ctx.strokeStyle = BG; ctx.lineWidth = 1.6 * u; ctx.stroke();
+    }
+    if (on) { circle(p.x, p.y, R0 + 5 * u); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * u; ctx.stroke(); }
+    const g = R0 + 2 * u, out = R0 + 11 * u;
+    glyphs.push({ id: n.id, x: p.x - g, y: p.y - g, w: g * 2, h: g * 2 });
+    jobs.push({ id: n.id, rank: on ? 0 : 1 + TYPE_ORDER.indexOf(n.type), dim, text: short(n.title, on ? 44 : 26), x: p.x + ox * out, y: p.y + oy * out + lift, align,
+      color: on ? "#fff" : n.status === "pausado" ? "#a9a2bb" : "#ece8f6", weight: on || n.type === "projeto" ? 600 : 400, size: (n.type === "projeto" ? 13 : 12) * text });
   });
   ctx.globalAlpha = 1;
 
   /* nomes: cada um só entra se não cobrir outro nome nem o desenho de outro
      nó. O que está em foco entra sempre; o resto, por ordem de importância.
      Quem ficou de fora aparece ao passar o mouse ou ao aproximar. */
+  const viewL = (6 - view.x) / view.k, viewR = (W - 6 - view.x) / view.k;
   const taken = [...placedAreas], hit2 = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   jobs.sort((a, b) => (a.rank + (a.dim ? 10 : 0)) - (b.rank + (b.dim ? 10 : 0))).forEach(j => {
-    if (j.rank > 0 && query && j.dim) return;
-    ctx.font = `${j.weight} ${j.size}px Geist, sans-serif`;
+    if (j.rank > 0 && filtering() && j.dim) return;
+    ctx.font = `${j.weight} ${j.size}px ${FONT}`;
     const w = ctx.measureText(j.text).width, x0 = j.align === "left" ? j.x : j.align === "right" ? j.x - w : j.x - w / 2;
-    const box = { x: x0 - 3, y: j.y - j.size, w: w + 6, h: j.size + 5 };
+    const box = { x: x0 - 5 * u, y: j.y - j.size * 1.08, w: w + 10 * u, h: j.size * 1.5 };
+    // nome que não cabe na tela não aparece cortado; o do nó em foco é puxado pra dentro
+    if (box.x < viewL || box.x + box.w > viewR) {
+      if (j.rank > 0) return;
+      const dx = Math.max(viewL - box.x, 0) || Math.min(viewR - box.x - box.w, 0); j.x += dx; box.x += dx;
+    }
     if (j.rank > 0 && (taken.some(b => hit2(box, b)) || glyphs.some(g => g.id !== j.id && hit2(box, g)))) return;
     taken.push(box);
     ctx.globalAlpha = j.dim ? .22 : 1;
     label(j.text, j.x, j.y, j.align, j.color, j.weight, j.size);
   });
-  if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px";
-  areaLabels.forEach(l => { ctx.globalAlpha = l.alpha; label(l.at, l.lx, l.ly, l.al, l.color, 600, 10); });
-  if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
-  ctx.globalAlpha = 1;
+  areaLabels.forEach(l => { ctx.globalAlpha = l.alpha; label(l.at, l.lx, l.ly, l.al, l.color, 600, l.as); });
   ctx.globalAlpha = 1;
 }
 function loop() { frame(); requestAnimationFrame(loop); }
@@ -447,18 +507,21 @@ const resetView = (dur = 400) => animateTo({ k: 1, x: 0, y: 0 }, dur);
 const FOCUS_K = { node: 2.2, area: 1.8, core: 1.6 };
 function focusOn(p, kind) {
   if (!p) return;
-  const { cx, cy } = geometry(), k = clampK(Math.max(view.k, FOCUS_K[kind]));
+  /* com a gaveta aberta (janela estreita), o centro é o do pedaço de mapa
+     que sobra acima dela */
+  const { cx } = geometry(), covered = narrow.matches && $("#aside").classList.contains("open") ? $("#aside").offsetHeight - 60 : 0;
+  const top = Math.max(70, hudH - 8), cy = covered ? top + (H - covered - top) / 2 : geometry().cy, k = clampK(Math.max(view.k, FOCUS_K[kind]));
   animateTo({ k, x: cx - p.x * k, y: cy - p.y * k });
 }
 function centerOn(id) { focusOn(pos.get(id), "node"); }
 
 function hit(e) {
-  const { x, y } = toWorld(local(e)), min = 10 / view.k;
+  const { x, y } = toWorld(local(e)), min = 12 / view.k, u = iconScale;
   let best = null, bd = Infinity;
   const test = (id, p, rad) => { const d = Math.hypot(p.x - x, p.y - y); if (d < Math.max(rad, min) && d < bd) { bd = d; best = id; } };
-  pos.forEach((p, id) => test(id, p, nodes.get(id)?.type === "projeto" ? 24 : 16));
-  areaPos.forEach((p, a) => test("area:" + a, p, 22));
-  test("__core", corePos, 24);
+  pos.forEach((p, id) => test(id, p, nodes.get(id)?.type === "projeto" ? 25 * u : 17 * u));
+  areaPos.forEach((p, a) => test("area:" + a, p, 22 * u));
+  test("__core", corePos, 25 * u);
   return best;
 }
 /* zoom: false quando a escolha veio do teclado (Esc), que nunca anima */
@@ -468,7 +531,7 @@ function pick(h, zoom = true) {
   if (h === "__core") coreOpen = true;
   else if (h && h.startsWith("area:")) selectedArea = h.slice(5);
   else selected = h;
-  swaySpeed = 0; showTab("node"); renderPanel(true, zoom);
+  swaySpeed = 0; showTab("node"); renderPanel(true, zoom); sheet(!!h);
   // saiu de um ícone (clique no vazio ou Esc): o mapa volta ao cérebro inteiro
   if (!h) { if (had) resetView(zoom ? 400 : 0); return; }
   if (!zoom) return;
@@ -523,35 +586,67 @@ $("#z-reset").onclick = () => resetView();
 /* atalhos de teclado são repetidos o tempo todo: respondem sem animação */
 document.addEventListener("keydown", e => {
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") || e.metaKey || e.ctrlKey || e.altKey) return;
-  const keys = { "+": () => zoomAt(W / 2, H / 2, 1.35), "=": () => zoomAt(W / 2, H / 2, 1.35), "-": () => zoomAt(W / 2, H / 2, 1 / 1.35), "0": () => resetView(0), "Escape": () => pick(null, false) };
+  const keys = { "+": () => zoomAt(W / 2, H / 2, 1.35), "=": () => zoomAt(W / 2, H / 2, 1.35), "-": () => zoomAt(W / 2, H / 2, 1 / 1.35), "0": () => resetView(0), "Escape": () => { setType(""); pick(null, false); }, "/": () => $("#search").focus() };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });
-$("#search").addEventListener("input", e => query = e.target.value.trim());
+/* abre um nó a partir de qualquer lista; a busca já cumpriu o papel dela */
+function openNode(id) {
+  $("#search").value = query = "";
+  selected = id; selectedArea = null; coreOpen = false;
+  showTab("node"); renderPanel(true); sheet(true); centerOn(id);
+}
+/* buscar e filtrar mostram o resultado no mapa (o resto escurece) e em lista no painel */
+function showResults() {
+  const had = selected || selectedArea || coreOpen;
+  selected = null; selectedArea = null; coreOpen = false;
+  showTab("node"); renderPanel(true, false);
+  if (had) resetView();
+}
+const found = () => [...nodes.values()].filter(matches).sort((a, b) => b.updated.localeCompare(a.updated));
+$("#search").addEventListener("input", e => { query = e.target.value.trim(); showResults(); sheet(!!query); });
+$("#search").addEventListener("keydown", e => {
+  if (e.key === "Enter" && query && found()[0]) { e.preventDefault(); e.target.blur(); openNode(found()[0].id); }
+  if (e.key === "Escape") { e.preventDefault(); e.target.value = query = ""; e.target.blur(); showResults(); sheet(false); }
+});
+function setType(t) {
+  typeFilter = t;
+  document.querySelectorAll(".kinds button").forEach(b => b.setAttribute("aria-pressed", b.dataset.type === t));
+}
+document.querySelectorAll(".kinds button").forEach(b => b.onclick = () => { setType(typeFilter === b.dataset.type ? "" : b.dataset.type); showResults(); });
 
 function counts() {
   Object.keys(TYPES).forEach(k => $("#c-" + k).textContent = [...nodes.values()].filter(n => n.type === k).length);
-  $("#c-area").textContent = areasList().length;
   $("#stage-empty").hidden = nodes.size > 0;
 }
 
 /* ---------- painel ---------- */
+/* em janela estreita o painel é uma gaveta; na larga, sheet() não muda nada visível */
+const narrow = matchMedia("(max-width: 900px)");
+function sheet(open) {
+  $("#aside").classList.toggle("open", open);
+  const b = $("#sheet-toggle"); b.setAttribute("aria-expanded", open); b.setAttribute("aria-label", open ? "Recolher painel" : "Abrir painel");
+}
+$("#sheet-toggle").onclick = () => sheet(!$("#aside").classList.contains("open"));
 function showTab(which) {
   $("#tab-node").setAttribute("aria-selected", which === "node"); $("#tab-claude").setAttribute("aria-selected", which === "claude");
   $("#pane-node").hidden = which !== "node"; $("#pane-claude").hidden = which !== "claude";
 }
-$("#tab-node").onclick = () => showTab("node");
-$("#tab-claude").onclick = () => { showTab("claude"); $("#ask").focus(); };
+$("#tab-node").onclick = () => { showTab("node"); sheet(true); };
+$("#tab-claude").onclick = () => { showTab("claude"); sheet(true); $("#ask").focus(); };
 
 function el(tag, props = {}, kids = []) { const e = Object.assign(document.createElement(tag), props); kids.forEach(k => k != null && e.append(k)); return e; }
-const dotEl = color => el("i", { className: "dot", style: "background:" + color });
-function nodeList(list) {
-  const ul = el("ul", { className: "list" });
-  list.forEach(m => {
-    const b = el("button", { type: "button" }, [dotEl(areaColor(m.area)), el("span", { className: "lt", textContent: m.title }), el("span", { className: "la", textContent: TYPES[m.type].one + " · " + m.area })]);
-    b.onclick = () => { selected = m.id; selectedArea = null; coreOpen = false; renderPanel(true); centerOn(m.id); };
-    ul.append(el("li", {}, [b]));
-  });
-  return ul;
+const glyph = n => el("i", { className: "g-" + n.type, style: "--c:" + areaColor(n.area) });
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+function ago(iso) {
+  const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5);
+  if (!(d > 0)) return "hoje";
+  if (d === 1) return "ontem";
+  if (d < 30) return `há ${d} dias`;
+  return new Date(iso).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: d > 300 ? "numeric" : undefined });
+}
+const row = (icon, text, side, onclick) => { const b = el("button", { type: "button", className: "row", onclick }, [icon, el("span", { className: "lt", textContent: text })]); if (side) b.append(el("span", { className: "la", textContent: side })); return b; };
+function nodeList(list, side = m => m.area) {
+  return el("ul", { className: "list" }, list.map(m => el("li", {}, [row(glyph(m), m.title, side(m), () => openNode(m.id))])));
 }
 
 let saveTimer = null;
@@ -567,76 +662,98 @@ function renderPanel(force, animate = force) {
   const n = selected && nodes.get(selected);
   if (!force && n && pane.dataset.id === n.id && pane.contains(document.activeElement)) { refreshLinks(n); return; }
   if (animate) fadeIn(pane);
+  if (force) pane.scrollTop = 0;
   pane.dataset.id = n ? n.id : "";
   pane.replaceChildren();
   if (coreOpen) return renderCore(pane);
   if (selectedArea) return renderArea(pane, selectedArea);
-  if (!n) {
-    pane.append(el("p", { className: "eyebrow", textContent: "Rede" }), el("h2", { className: "big", textContent: "Clique em qualquer ponto do mapa." }),
-      el("p", { className: "muted", textContent: "A base do cérebro (CLAUDE.MD) mostra como o Claude se conecta. As áreas ficam em volta, ligadas à região delas. Círculos grandes com iniciais são projetos, anéis laranja são planos, pontos são ideias. Mais recentes:" }),
-      nodeList([...nodes.values()].sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 8)));
-    return;
-  }
+  if (!n) return renderHome(pane);
   const ed = el("div", { className: "editor" });
-  const eyebrow = el("p", { className: "eyebrow", style: "margin:0;color:" + areaColor(n.area), textContent: TYPES[n.type].one + " · " + n.area });
+  const crumb = el("button", { className: "crumb", type: "button" });
+  const paintCrumb = m => { crumb.style.setProperty("--c", areaColor(m.area)); crumb.replaceChildren(el("i", { className: "g-" + m.type }), m.area); crumb.title = "Ver a área " + m.area; crumb.onclick = () => pick("area:" + m.area); };
+  paintCrumb(n);
   const title = el("textarea", { className: "title-in", id: "f-title", rows: 1, value: n.title }); title.setAttribute("aria-label", "Título");
-  const fit = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
-  const sel = (id, opts, val) => { const s = el("select", { id }); Object.entries(opts).forEach(([k, v]) => s.append(el("option", { value: k, textContent: v }))); s.value = val; return s; };
-  const fType = sel("f-type", Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v.one])), n.type);
-  const fStatus = sel("f-status", STATUS, n.status);
+  const fit = f => { const y = pane.scrollTop; f.style.height = "auto"; f.style.height = f.scrollHeight + "px"; pane.scrollTop = y; };
+  /* opções lado a lado: são poucas, e assim dá pra ver todas e trocar com um clique */
+  const seg = (id, name, opts, val) => {
+    const f = el("fieldset", { className: "seg", id }); f.setAttribute("aria-label", name);
+    Object.entries(opts).forEach(([k, v]) => f.append(el("label", {}, [el("input", { type: "radio", name: id, value: k, checked: k === val }), v])));
+    return { el: f, get value() { return f.querySelector(":checked").value; } };
+  };
+  const fType = seg("f-type", "Tipo", Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v.one])), n.type);
+  const fStatus = seg("f-status", "Status", STATUS, n.status);
   const dl = el("datalist", { id: "areas" }); areasList().forEach(a => dl.append(el("option", { value: a })));
-  const fArea = el("input", { id: "f-area", value: n.area }); fArea.setAttribute("list", "areas");
-  const fNotes = el("textarea", { id: "f-notes", value: n.notes, placeholder: "Detalhes, contexto, próximos passos… (Markdown)" });
+  const fArea = el("input", { id: "f-area", className: "in", value: n.area }); fArea.setAttribute("list", "areas");
+  const fNotes = el("textarea", { id: "f-notes", className: "notes-in", value: n.notes, placeholder: "Escreva detalhes, contexto, próximos passos" }); fNotes.setAttribute("aria-label", "Notas");
   const saved = el("span", { className: "saved", textContent: "Salvo" });
   const commit = () => {
     clearTimeout(saveTimer); saved.textContent = "Salvando…";
     saveTimer = setTimeout(async () => {
       const patch = { title: title.value.trim() || "Sem título", type: fType.value, status: fStatus.value, area: fArea.value.trim() || "Inbox", notes: fNotes.value };
       await save(n.id, patch);
-      eyebrow.textContent = TYPES[patch.type].one + " · " + patch.area; eyebrow.style.color = areaColor(patch.area);
+      paintCrumb(patch);
       saved.textContent = "Salvo"; counts();
     }, 600);
   };
-  [title, fType, fStatus, fArea, fNotes].forEach(f => f.addEventListener("input", commit));
-  title.addEventListener("input", fit);
-  const field = (lbl, input) => { const l = el("label", { textContent: lbl }); l.htmlFor = input.id; return el("div", { className: "field" }, [l, input]); };
+  [title, fType.el, fStatus.el, fArea, fNotes].forEach(f => f.addEventListener("input", commit));
+  [title, fNotes].forEach(f => f.addEventListener("input", () => fit(f)));
   const del = el("button", { className: "ghost danger", textContent: "Apagar", type: "button" });
   del.onclick = async () => {
     if (!del.dataset.armed) { del.dataset.armed = "1"; del.textContent = "Clique de novo para apagar"; setTimeout(() => { if (del.isConnected) { del.textContent = "Apagar"; delete del.dataset.armed; } }, 3000); return; }
     await api("nodes/" + n.id, { method: "DELETE" }).catch(() => toast("Não consegui apagar."));
-    selected = null; resetView(); await load();
+    selected = null; sheet(false); resetView(); await load();
   };
   const askBtn = el("button", { className: "ghost", textContent: "Perguntar ao Claude", type: "button" });
-  askBtn.onclick = () => { showTab("claude"); const a = $("#ask"); a.value = `Sobre "${n.title}" (id ${n.id}): `; a.focus(); };
+  askBtn.onclick = () => { showTab("claude"); sheet(true); const a = $("#ask"); a.value = `Sobre "${n.title}" (id ${n.id}): `; a.focus(); };
   const close = el("button", { className: "ghost", textContent: "Fechar", type: "button" });
-  close.onclick = () => { selected = null; renderPanel(true); resetView(); };
-  ed.append(eyebrow, title, el("div", { className: "grid2" }, [field("Tipo", fType), field("Status", fStatus)]), field("Área", fArea), dl, field("Notas", fNotes),
-    el("div", { className: "field", id: "links-box" }), el("p", { className: "file", textContent: "cerebro/nos/" + n.id + ".md" }),
-    el("div", { className: "row-actions" }, [askBtn, del, close, saved]));
-  pane.append(ed); requestAnimationFrame(fit); refreshLinks(n);
+  close.onclick = () => pick(null);
+  const areaLabel = el("label", { textContent: "Área" }); areaLabel.htmlFor = "f-area";
+  ed.append(el("div", {}, [crumb]), title, fNotes,
+    el("div", { className: "props" }, [el("span", { textContent: "Tipo" }), fType.el, el("span", { textContent: "Status" }), fStatus.el, areaLabel, fArea]), dl,
+    el("div", { id: "links-box" }),
+    el("div", { className: "foot" }, [askBtn, close, del, saved]), el("p", { className: "file", textContent: "cerebro/nos/" + n.id + ".md" }));
+  pane.append(ed); fit(title); fit(fNotes); refreshLinks(n);
+  document.fonts?.ready.then(() => { if (title.isConnected) { fit(title); fit(fNotes); } });
 }
 function refreshLinks(n) {
   const box = $("#links-box"); if (!box) return;
-  box.replaceChildren(el("span", { className: "label", textContent: "Conexões (" + n.links.length + ")" }));
-  const chips = el("div", { className: "chips" });
-  n.links.map(id => nodes.get(id)).filter(Boolean).forEach(o => {
-    const go = el("button", { className: "go", type: "button", textContent: o.title }); go.onclick = () => { selected = o.id; renderPanel(true); centerOn(o.id); };
-    const x = el("button", { className: "x", type: "button", textContent: "×" }); x.setAttribute("aria-label", "Desconectar " + o.title); x.onclick = () => link(n.id, o.id, false);
-    chips.append(el("span", { className: "chip" }, [el("i", { style: "background:" + areaColor(o.area) }), go, x]));
-  });
-  const add = el("select", { id: "f-link" }); add.setAttribute("aria-label", "Conectar a outro nó");
-  add.append(el("option", { value: "", textContent: "+ Conectar a…" }));
-  [...nodes.values()].filter(o => o.id !== n.id && !n.links.includes(o.id)).sort((a, b) => a.title.localeCompare(b.title)).forEach(o => add.append(el("option", { value: o.id, textContent: TYPES[o.type].one + " · " + o.title })));
+  const linked = n.links.map(id => nodes.get(id)).filter(Boolean);
+  const list = el("ul", { className: "list" }, linked.map(o => {
+    const x = el("button", { className: "x", type: "button", textContent: "×", title: "Desconectar", onclick: () => link(n.id, o.id, false) }); x.setAttribute("aria-label", "Desconectar " + o.title);
+    return el("li", {}, [row(glyph(o), o.title, "", () => openNode(o.id)), x]);
+  }));
+  const add = el("select", { id: "f-link", className: "in" }); add.setAttribute("aria-label", "Conectar a outro nó");
+  add.append(el("option", { value: "", textContent: linked.length ? "Conectar a outro nó" : "Conectar a um nó" }));
+  [...nodes.values()].filter(o => o.id !== n.id && !n.links.includes(o.id)).sort((a, b) => a.title.localeCompare(b.title)).forEach(o => add.append(el("option", { value: o.id, textContent: o.title + " (" + TYPES[o.type].one.toLowerCase() + ")" })));
   add.onchange = () => add.value && link(n.id, add.value, true);
-  box.append(chips, el("div", { className: "field" }, [add]));
+  box.replaceChildren(el("h3", { className: "sub", textContent: linked.length ? plural(linked.length, "conexão", "conexões") : "Sem conexões ainda" }), list, add);
+}
+/* sem nada aberto: o panorama (áreas e últimas mexidas), ou o resultado da busca */
+function renderHome(pane) {
+  const all = found();
+  if (filtering()) {
+    const kind = typeFilter ? TYPES[typeFilter] : { one: "Nó", label: "nós" };
+    pane.append(el("h2", { className: "big", textContent: query ? `“${query}”` : kind.label }),
+      el("p", { className: "muted", textContent: all.length ? plural(all.length, kind.one.toLowerCase(), kind.label.toLowerCase()) + (all.length === 1 ? (typeFilter === "ideia" ? " encontrada" : " encontrado") : (typeFilter === "ideia" ? " encontradas" : " encontrados")) : "Nada encontrado. Tente outra palavra ou tire o filtro." }));
+    if (all.length) pane.append(el("div", { style: "margin-top:16px" }, [nodeList(all)]));
+    return;
+  }
+  const areas = areasList().map(a => [a, all.filter(n => n.area === a).length]).sort((a, b) => b[1] - a[1]);
+  if (!all.length) return pane.append(el("h2", { className: "big", textContent: "Sua rede começa aqui" }), el("p", { className: "muted", textContent: "Escreva uma ideia no campo embaixo do mapa. Cada área que você criar acende uma parte do cérebro." }));
+  pane.append(el("h2", { className: "big", textContent: `${plural(all.length, "nó", "nós")} em ${plural(areas.length, "área", "áreas")}` }),
+    el("p", { className: "muted", textContent: "Cada área acende uma parte do cérebro. Quanto mais nós, maior a parte acesa." }),
+    el("h3", { className: "sub", textContent: "Áreas" }),
+    el("ul", { className: "list" }, areas.map(([a, c]) => el("li", {}, [row(el("i", { className: "swatch", style: "--c:" + areaColor(a) }), a, String(c), () => pick("area:" + a))]))),
+    el("h3", { className: "sub", textContent: "Mexidos por último" }), nodeList(all.slice(0, 8), m => ago(m.updated)));
 }
 function renderArea(pane, a) {
   const list = [...nodes.values()].filter(n => n.area === a);
-  const add = el("button", { className: "pill", type: "button", textContent: "Nova ideia nesta área" });
+  const add = el("button", { className: "btn quiet", type: "button", textContent: "Nova ideia nesta área" });
   add.onclick = () => createAndOpen({ title: "Nova ideia", type: "ideia", area: a });
-  pane.append(el("p", { className: "eyebrow", style: "color:" + areaColor(a), textContent: "Área" }), el("h2", { className: "big", textContent: a }),
-    el("p", { className: "muted", textContent: `${list.filter(n => n.type === "projeto").length} projetos · ${list.filter(n => n.type === "plano").length} planos · ${list.filter(n => n.type === "ideia").length} ideias` }),
-    nodeList(list.sort((x, y) => Object.keys(TYPES).indexOf(y.type) - Object.keys(TYPES).indexOf(x.type))), el("div", { style: "margin-top:22px" }, [add]));
+  const tally = TYPE_ORDER.map(t => [list.filter(n => n.type === t).length, t]).filter(([c]) => c).map(([c, t]) => plural(c, TYPES[t].one.toLowerCase(), TYPES[t].label.toLowerCase()));
+  pane.append(el("p", { className: "crumb", style: "--c:" + areaColor(a) }, [el("i", { className: "swatch" }), "Área"]), el("h2", { className: "big", textContent: a }),
+    el("p", { className: "muted", style: "margin-bottom:16px", textContent: tally.join(", ") || "Nenhum nó nesta área" }),
+    nodeList(list.sort((x, y) => TYPE_ORDER.indexOf(x.type) - TYPE_ORDER.indexOf(y.type)), m => STATUS[m.status]), el("div", { style: "margin-top:20px" }, [add]));
 }
 let coreSeq = 0;
 async function renderCore(pane) {
@@ -650,22 +767,22 @@ async function renderCore(pane) {
   const mcpPath = path.replace(/[\\/]cerebro[\\/]CLAUDE\.md$/, "").replace(/\\/g, "/") + "/mcp.js";
   const dirPath = path.replace(/[\\/]CLAUDE\.md$/, "");
   const step = (color, h, body) => el("div", { className: "step" }, [el("h3", {}, [el("i", { style: "background:" + color }), h]), ...body]);
-  pane.append(el("p", { className: "eyebrow", textContent: "Núcleo" }), el("h2", { className: "big", textContent: "Como o Claude lê seu cérebro" }),
+  pane.append(el("p", { className: "crumb", style: "--c:" + EMBER, textContent: "CLAUDE.md" }), el("h2", { className: "big", textContent: "Como o Claude lê seu cérebro" }),
     el("p", { className: "muted", textContent: "Cada nó é um arquivo Markdown. O índice CLAUDE.md é refeito a cada mudança. São três caminhos, e qualquer edição feita pelo Claude aparece aqui no mapa na hora." }),
     el("div", { className: "steps" }, [
-      step(status.apiKey ? "#2fbf9c" : "#9a9a9a", "Chat nesta página", [el("p", { className: "muted", textContent: status.apiKey ? `Ativo com ${status.model}. Use a aba Claude.` : "Desligado. Coloque sua chave da API no arquivo .env e reinicie o servidor:" }), status.apiKey ? null : el("pre", { className: "code", textContent: "ANTHROPIC_API_KEY=sk-ant-..." })]),
-      step("#8052ff", "Claude Desktop e Claude Code (MCP)", [el("p", { className: "muted", textContent: "Num segundo terminal, dentro da pasta do Córtex, rode uma vez e depois reinicie o Claude Desktop:" }), el("pre", { className: "code", textContent: "npm run setup-claude" }), el("p", { className: "muted", style: "margin-top:10px", textContent: "Servidor usado: " + mcpPath })]),
-      step(bk.enabled ? (bk.error ? "#ff5d6c" : "#2fbf9c") : "#9a9a9a", "Backup no Git", bk.enabled
+      step(status.apiKey ? "#3cc9a7" : "#9890ac", "Chat nesta página", [el("p", { className: "muted", textContent: status.apiKey ? `Ativo com ${status.model}. Use a aba Claude.` : "Desligado. Coloque sua chave da API no arquivo .env e reinicie o servidor:" }), status.apiKey ? null : el("pre", { className: "code", textContent: "ANTHROPIC_API_KEY=sk-ant-..." })]),
+      step("#9b7bff", "Claude Desktop e Claude Code (MCP)", [el("p", { className: "muted", textContent: "Num segundo terminal, dentro da pasta do Córtex, rode uma vez e depois reinicie o Claude Desktop:" }), el("pre", { className: "code", textContent: "npm run setup-claude" }), el("p", { className: "muted", style: "margin-top:10px", textContent: "Servidor usado: " + mcpPath })]),
+      step(bk.enabled ? (bk.error ? "#ff7a86" : "#3cc9a7") : "#9890ac", "Backup no Git", bk.enabled
         ? [el("p", { className: "muted", textContent: (bk.remote ? "Ativo, enviando para " + bk.remote + "." : "Ativo só no computador. Para mandar ao GitHub, rode npm run backup -- <url do repositório>.") + (bk.lastCommit ? " Último commit: " + new Date(bk.lastCommit).toLocaleString("pt-BR") + "." : "") }), bk.error ? el("p", { className: "err", textContent: "Último erro: " + bk.error }) : null]
         : [el("p", { className: "muted", textContent: "Desligado. Crie um repositório privado vazio no GitHub e rode:" }), el("pre", { className: "code", textContent: "npm run backup -- https://github.com/SEU_USUARIO/cortex-cerebro.git" })]),
-      step("#ffb829", "Abrir a pasta direto", [el("p", { className: "muted", textContent: "Abra esta pasta no Claude Code e ele lê o CLAUDE.md sozinho:" }), el("pre", { className: "code", textContent: dirPath })]),
-      step("#ff8a2a", "CLAUDE.md agora", [el("pre", { className: "code preview", textContent: text })])
+      step("#ffc04d", "Abrir a pasta direto", [el("p", { className: "muted", textContent: "Abra esta pasta no Claude Code e ele lê o CLAUDE.md sozinho:" }), el("pre", { className: "code", textContent: dirPath })]),
+      step(EMBER, "CLAUDE.md agora", [el("pre", { className: "code preview", textContent: text })])
     ]));
 }
 async function createAndOpen(d) {
   const n = await api("nodes", { method: "POST", body: d }).catch(() => null);
   if (!n) return toast("Não consegui criar. O servidor está rodando?");
-  nodes.set(n.id, n); selected = n.id; selectedArea = null; coreOpen = false; counts(); showTab("node"); renderPanel(true);
+  nodes.set(n.id, n); selected = n.id; selectedArea = null; coreOpen = false; counts(); showTab("node"); renderPanel(true); sheet(true);
   setTimeout(() => { const t = $("#f-title"); if (t && d.title === "Nova ideia") { t.focus(); t.select(); } }, 30);
 }
 $("#new-node").onclick = () => createAndOpen({ title: "Nova ideia", type: "ideia", area: selectedArea || "Inbox" });
@@ -677,9 +794,9 @@ $("#capture").addEventListener("submit", async e => {
   inp.value = "";
   if (!status.apiKey || !$("#cap-claude").checked) return createAndOpen({ title: text.slice(0, 80), notes: text.length > 80 ? text : "", type: "ideia", area: "Inbox" });
   const btn = $("#cap-send"); btn.disabled = true; btn.textContent = "Organizando…";
-  try { const n = await api("organize", { method: "POST", body: { text } }); nodes.set(n.id, n); selected = n.id; counts(); showTab("node"); renderPanel(true); toast("Anexado em " + n.area); }
+  try { const n = await api("organize", { method: "POST", body: { text } }); nodes.set(n.id, n); selected = n.id; counts(); showTab("node"); renderPanel(true); sheet(true); toast("Guardado em " + n.area); }
   catch { await createAndOpen({ title: text.slice(0, 80), notes: text, type: "ideia", area: "Inbox" }); toast("O Claude não respondeu; salvei na Inbox."); }
-  finally { btn.disabled = false; btn.textContent = "Anexar"; }
+  finally { btn.disabled = false; btn.textContent = "Guardar"; }
 });
 
 /* ---------- chat ---------- */
@@ -704,7 +821,7 @@ function intro() {
   msgs.replaceChildren();
   addMsg("ai", status.apiKey
     ? "**Claude conectado ao seu Córtex.** Eu leio a rede inteira e posso criar, editar e conectar ideias, planos e projetos."
-    : "**O chat está desligado.** Coloque `ANTHROPIC_API_KEY=...` no arquivo `.env` da pasta do Córtex e reinicie com `npm start`. Sem chave, você ainda pode usar o Claude Desktop ou o Claude Code pelo MCP (clique no núcleo CLAUDE.MD do mapa).");
+    : "**O chat está desligado.** Coloque `ANTHROPIC_API_KEY=...` no arquivo `.env` da pasta do Córtex e reinicie com `npm start`. Sem chave, você ainda pode usar o Claude Desktop ou o Claude Code pelo MCP (clique no núcleo CLAUDE.md do mapa).");
   if (!status.apiKey) return;
   const box = el("div", { className: "suggest" });
   ["Quais ideias combinam entre si e eu ainda não conectei?", "Monte um plano semana a semana para o projeto mais importante, com entregas concretas.", "O que está parado e qual o próximo passo de cada coisa?", "Organize as ideias soltas da Inbox nas áreas certas."]
@@ -723,7 +840,7 @@ async function send() {
     turns.push({ role: "assistant", content: r.text });
   } catch (e) {
     bubble.remove(); turns.pop();
-    addMsg("err", e.code === "no_key" ? "Sem chave da API. Veja as instruções no núcleo CLAUDE.MD do mapa." : e.status === 401 ? "A chave da API foi recusada. Confira o .env." : e.status === 429 ? "Limite de uso da API atingido. Espere um pouco." : "Falhou: " + e.message);
+    addMsg("err", e.code === "no_key" ? "Sem chave da API. Veja as instruções no núcleo CLAUDE.md do mapa." : e.status === 401 ? "A chave da API foi recusada. Confira o .env." : e.status === 429 ? "Limite de uso da API atingido. Espere um pouco." : "Falhou: " + e.message);
   } finally { busy = false; $("#ask-send").disabled = false; msgs.scrollTop = msgs.scrollHeight; }
 }
 $("#composer").addEventListener("submit", e => { e.preventDefault(); send(); });
@@ -744,7 +861,7 @@ function toast(s) {
 /* ---------- início ---------- */
 (async () => {
   status = await api("status").catch(() => ({ apiKey: false }));
-  const c = $("#conn"); c.textContent = status.apiKey ? "Claude on" : "Chat off · MCP"; c.classList.toggle("on", !!status.apiKey);
+  const c = $("#conn"); c.textContent = status.apiKey ? "Claude conectado" : "Chat desligado"; c.classList.toggle("on", !!status.apiKey);
   if (!status.apiKey) { $("#cap-claude").checked = false; $("#cap-toggle-wrap").hidden = true; }
   intro();
   await load().catch(() => toast("Servidor offline. Rode npm start."));
